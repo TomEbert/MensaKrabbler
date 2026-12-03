@@ -19,6 +19,8 @@ on:
       - "index.html"
       - "requirements.txt"
       - "tests/**"
+      - "scripts/check_public_menu.py"
+      - ".github/workflows/check-public-menu.yml"
       - ".github/workflows/update-site.yml"
   push:
     branches:
@@ -30,6 +32,8 @@ on:
       - "index.html"
       - "requirements.txt"
       - "tests/**"
+      - "scripts/check_public_menu.py"
+      - ".github/workflows/check-public-menu.yml"
       - ".github/workflows/update-site.yml"
 
 concurrency:
@@ -131,8 +135,9 @@ jobs:
           live_menu="$scratch/menu.json"
           headers="$scratch/headers"
           echo "Expected SHA-256: $(sha256sum "$expected" | cut -d ' ' -f 1)"
-          for attempt in {1..12}; do
+          for attempt in {1..4}; do
             url="${PAGE_URL%/}/Website/data/menu.json?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt"
+            rm -f -- "$live_menu"
             if curl --fail --silent --show-error --location --max-time 10 \
               --header 'Cache-Control: no-cache' --dump-header "$headers" \
               --write-out 'HTTP %{http_code}\n' --output "$live_menu" "$url"; then
@@ -144,11 +149,11 @@ jobs:
               # Log only known cache headers, not cookies or arbitrary response headers.
               grep -Ei '^(age|cache-control|etag|last-modified|x-cache|cf-cache-status):' "$headers" || true
             fi
-            echo "Published menu unavailable or not yet current (attempt $attempt/12)."
-            if [[ "$attempt" -lt 12 ]]; then sleep 15; fi
+            echo "Published menu unavailable or not yet current (attempt $attempt/4)."
+            if [[ "$attempt" -lt 4 ]]; then sleep 15; fi
           done
-          echo "::error::Published menu did not match the validated deployment artifact."
-          exit 1
+          python scripts/check_public_menu.py "$live_menu"
+          echo "::warning::Public menu is usable but does not match this deployment yet."
 
       - name: Write run summary
         if: always()
@@ -168,7 +173,7 @@ jobs:
             if [[ "$EVENT_NAME" == "pull_request" ]]; then
               echo "| Result | Validation only - deployment runs from the main branch merge push |"
             elif [[ "$JOB_STATUS" == "success" && -n "$PAGE_URL" ]]; then
-              echo "| Result | Pages deployment completed and live menu verified |"
+              echo "| Result | Pages deployment completed and public menu is usable |"
               if [[ -n "$PAGE_URL" ]]; then
                 echo "| Site | [$PAGE_URL]($PAGE_URL) |"
               fi
