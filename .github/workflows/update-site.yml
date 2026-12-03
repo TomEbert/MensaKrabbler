@@ -125,17 +125,27 @@ jobs:
             echo "::error::Pages did not return a deployment URL."
             exit 1
           fi
-          live_menu=$(mktemp)
-          trap 'rm -f "$live_menu"' EXIT
-          for attempt in {1..6}; do
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          expected=_site/Website/data/menu.json
+          live_menu="$scratch/menu.json"
+          headers="$scratch/headers"
+          echo "Expected SHA-256: $(sha256sum "$expected" | cut -d ' ' -f 1)"
+          for attempt in {1..12}; do
             url="${PAGE_URL%/}/Website/data/menu.json?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt"
-            if curl --fail --silent --show-error --location --max-time 10 --output "$live_menu" "$url" &&
-               cmp --silent _site/Website/data/menu.json "$live_menu"; then
-              echo "Published menu matches the validated deployment artifact."
-              exit 0
+            if curl --fail --silent --show-error --location --max-time 10 \
+              --header 'Cache-Control: no-cache' --dump-header "$headers" \
+              --write-out 'HTTP %{http_code}\n' --output "$live_menu" "$url"; then
+              if cmp --silent "$expected" "$live_menu"; then
+                echo "Published menu matches the validated deployment artifact."
+                exit 0
+              fi
+              echo "Received SHA-256: $(sha256sum "$live_menu" | cut -d ' ' -f 1)"
+              # Log only known cache headers, not cookies or arbitrary response headers.
+              grep -Ei '^(age|cache-control|etag|last-modified|x-cache|cf-cache-status):' "$headers" || true
             fi
-            echo "Published menu unavailable or not yet current (attempt $attempt/6)."
-            if [[ "$attempt" -lt 6 ]]; then sleep 10; fi
+            echo "Published menu unavailable or not yet current (attempt $attempt/12)."
+            if [[ "$attempt" -lt 12 ]]; then sleep 15; fi
           done
           echo "::error::Published menu did not match the validated deployment artifact."
           exit 1
